@@ -123,6 +123,27 @@ VPP_FLAGS += -t $(TARGET) --platform $(PLATFORM) --save-temps -I$(INCLUDES) --co
 ifneq ($(TARGET), hw)
 	VPP_FLAGS += -g
 endif
+
+# Optional link-time instrumentation, hardware builds only. Both default off
+# so the plain build is the performance build; the config.server*.cfg files
+# carry no [profile] or [debug] section.
+#   PROFILE=1  XRT profile monitors on every compute unit (needed for the
+#              "Compute Unit Utilization" table in summary.csv)
+#   ILA=1      System ILA on each interface in ILA_PROBES (space separated
+#              <cu>:<interface> list)
+# Make does not relink when these change; use scripts/rebuild-hw.sh, which
+# forces a relink, e.g. `scripts/rebuild-hw.sh --server 1 -- PROFILE=1`.
+PROFILE ?= 0
+ILA ?= 0
+ILA_PROBES ?= krnl_1:M_AXIS_TX_META
+ifeq ($(TARGET), hw)
+ifeq ($(PROFILE), 1)
+VPP_LDFLAGS += --profile.exec all:all
+endif
+ifeq ($(ILA), 1)
+VPP_LDFLAGS += $(foreach p,$(ILA_PROBES),--debug.chipscope $(p))
+endif
+endif
 # Name of kernel function
 KRNL := krnl
 
