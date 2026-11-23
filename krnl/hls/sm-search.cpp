@@ -15,6 +15,12 @@
 // been emitted, so results leave in input order and sm_encode stays in
 // lockstep with sm_insert.
 
+// The lanes share one event loop, so anything that loop waits for stalls
+// every client. The landing-slot read is therefore not done here: sm_land
+// reads each landed node out of the landing memory as its completion
+// arrives and hands it over on `landed`, with several reads overlapping.
+// The loop only pops a node that is already in hand.
+
 // One RDMA read in flight: which lane, which landing slot.
 struct pending_t {
 	ap_uint<4> lane;
@@ -73,6 +79,38 @@ static bool descend(
 	return false;
 }
 
+void sm_land(
+	hls::stream<pkt32>&    s_axis_completion,
+	Node                  *resp_in,
+	hls::stream<landed_t>& landed,
+	hls::stream<bool>&     stop
+) {
+	land_loop: for (;;) {
+		#pragma HLS pipeline II=1
+		#pragma HLS loop_tripcount max=NUM_REQUESTS*MAX_LEVELS
+		if (!stop.empty()) {
+			(void)stop.read();
+			break;
+		}
+		pkt32 tok;
+		if (s_axis_completion.read_nb(tok)) {
+			landed_t l;
+			// DataMover tag = address[6:3] of the landing address
+			// (mem_single_inf.sv) = 5*slot mod 16; 13 is its inverse mod 16.
+			l.slot = (tok.data(3, 0) * 13) & 0xF;
+			l.node = resp_in[l.slot];
+			landed.write(l);
+		}
+#ifndef __SYNTHESIS__
+		// C simulation runs the dataflow processes one after another, so
+		// this runs to the end before sm_search starts and `stop` never
+		// arrives: every completion the test staged is already queued, and
+		// an empty queue is the end.
+		else break;
+#endif
+	}
+}
+
 void sm_search(
 	bptr_t         root,
 	node_id_t      local_id,
@@ -82,8 +120,8 @@ void sm_search(
 	hls::stream<search_tagged_in_t>&  input,
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,
-	hls::stream<pkt32>&               s_axis_completion,
-	Node                             *resp_in
+	hls::stream<landed_t>&            landed,
+	hls::stream<bool>&                land_stop
 ) {
 	hls::stream<ap_uint<4> > work("work");          // lanes waiting to fetch lane_ptr
 	hls::stream<pending_t>   pending("pending");
@@ -107,7 +145,7 @@ void sm_search(
 	ap_uint<4> tail = 0;             // next lane to fill
 	ap_uint<5> busy = 0;             // lanes in [head, tail)
 	bool saw_last     = false;
-	bool tag_mismatch = false;       // sticky: a token's tag disagreed with its pending slot
+	bool tag_mismatch = false;       // sticky: a landed slot disagreed with its pending slot
 
 #if SEARCH_NODE_CACHE
 	Node   cache_node [NODE_CACHE_SIZE];
@@ -133,7 +171,7 @@ void sm_search(
 		#pragma HLS loop_tripcount max=NUM_REQUESTS*(MAX_LEVELS+3)
 		const bool can_emit   = busy != 0 && lane_done[head];
 		const bool can_admit  = !saw_last && busy < clients && !input.empty();
-		const bool can_retire = !s_axis_completion.empty() && !pending.empty();
+		const bool can_retire = !landed.empty() && !pending.empty();
 		const bool can_issue  = !work.empty() && !free_slots.empty();
 
 		if (can_emit) {
@@ -159,17 +197,15 @@ void sm_search(
 			busy++;
 		}
 		else if (can_retire) {
-			pkt32     tok = s_axis_completion.read();
-			pending_t p   = pending.read();
-			// DataMover tag = address[6:3] of the landing address
-			// (mem_single_inf.sv) = 5*slot mod 16; 13 is its inverse mod 16.
-			ap_uint<4> landed = (tok.data(3, 0) * 13) & 0xF;
-			if (landed != p.slot) tag_mismatch = true;
-			Node n = resp_in[landed];                    // AXI read completes here
-			free_slots.write(landed);                    // slot reusable only now
+			landed_t  l = landed.read();
+			pending_t p = pending.read();
+			const ap_uint<4> slot = l.slot;
+			if (slot != p.slot) tag_mismatch = true;
+			const Node n = l.node;
+			free_slots.write(slot);                      // sm_land has read it: reusable
 			const bptr_t fetched = lane_ptr[p.lane];
 #if SEARCH_NODE_CACHE
-			if (landed == p.slot && !is_leaf(fetched)) { // never cache a node from a mismatched slot
+			if (slot == p.slot && !is_leaf(fetched)) { // never cache a node from a mismatched slot
 				cache_idx_t c  = cache_index(fetched);
 				cache_node [c] = n;
 				cache_tag  [c] = fetched;
@@ -201,9 +237,10 @@ void sm_search(
 			else {
 				ap_uint<4>  slot  = free_slots.read();
 				ap_uint<64> raddr = (ap_uint<64>)bptr_local_addr(ptr) * sizeof(Node);
-				// Non-blocking issue; the completion is consumed by the retire
-				// branch above, never waited for here (see the PROTOCOL-region
-				// history in git for why that order was once a hang).
+				// Non-blocking issue; the completion is consumed by sm_land and
+				// the node by the retire branch above, never waited for here
+				// (see the PROTOCOL-region history in git for why that order
+				// was once a hang).
 				m_axis_tx_meta.write(rdma_bram_read_meta(
 					(ap_uint<24>)local_qpn, slot * sizeof(Node), raddr, sizeof(Node)));
 				pending_t p; p.lane = lane; p.slot = slot;
@@ -215,4 +252,10 @@ void sm_search(
 	drain_slots: for (ap_uint<5> s = 0; s < RDMA_LANDING_SLOTS; s++) {
 		free_slots.read();
 	}
+
+	// Every fetch has been retired by now (a lane is done only after its
+	// last node landed), so sm_land is idle and can stop.
+#ifdef __SYNTHESIS__
+	land_stop.write(true);
+#endif
 }
