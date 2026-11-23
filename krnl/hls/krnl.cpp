@@ -80,17 +80,10 @@ void krnl(
 		#pragma HLS stream variable=insertInput  type=fifo depth=0x100
 		#pragma HLS stream variable=searchOutput type=fifo depth=0x100
 		#pragma HLS stream variable=insertOutput type=fifo depth=0x100
-		// Landed remote nodes for sm_search, and its stop signal back to
-		// sm_land (the one backward stream in this region).
-		hls::stream<landed_t>             landed;
-		hls::stream<bool>                 land_stop;
-		#pragma HLS stream variable=landed    type=fifo depth=RDMA_LANDING_SLOTS
-		#pragma HLS stream variable=land_stop type=fifo depth=2
 
 		sm_ramstream_req(requests, req_buffer, num_requests);
 		sm_decode(requests, searchInput, insertInput);
-		sm_land(s_axis_completion, resp_in, landed, land_stop);
-		sm_search(root_for_search, my_node_id, hbm, local_qpn, search_clients, searchInput, searchOutput, m_axis_tx_meta, landed, land_stop);
+		sm_search(root_for_search, my_node_id, hbm, local_qpn, search_clients, searchInput, searchOutput, m_axis_tx_meta, s_axis_completion, resp_in);
 		sm_insert(root_for_insert, my_node_id, hbm, insertInput, insertOutput);
 		sm_encode(responses, searchOutput, insertOutput);
 		sm_ramstream_resp(responses, resp_buffer);

@@ -79,12 +79,22 @@ static bool descend(
 	return false;
 }
 
-void sm_land(
+// One landed remote node: the landing slot it was read from and its content.
+struct landed_t {
+	ap_uint<4> slot;
+	Node       node;
+};
+
+// Read landed remote nodes out of the landing memory: for every completion
+// token, read the node from the token's landing slot and queue it on
+// `landed`, in completion order. Reads overlap. Runs until `stop` arrives.
+static void sm_land(
 	hls::stream<pkt32>&    s_axis_completion,
 	Node                  *resp_in,
 	hls::stream<landed_t>& landed,
 	hls::stream<bool>&     stop
 ) {
+	#pragma HLS inline off
 	land_loop: for (;;) {
 		#pragma HLS pipeline II=1
 		#pragma HLS loop_tripcount max=NUM_REQUESTS*MAX_LEVELS
@@ -111,7 +121,8 @@ void sm_land(
 	}
 }
 
-void sm_search(
+// The lanes: admit, issue, retire, emit. Writes `land_stop` once on exit.
+static void search_lanes(
 	bptr_t         root,
 	node_id_t      local_id,
 	Node          *hbm,
@@ -123,6 +134,7 @@ void sm_search(
 	hls::stream<landed_t>&            landed,
 	hls::stream<bool>&                land_stop
 ) {
+	#pragma HLS inline off
 	hls::stream<ap_uint<4> > work("work");          // lanes waiting to fetch lane_ptr
 	hls::stream<pending_t>   pending("pending");
 	hls::stream<ap_uint<4> > free_slots("free_slots");
@@ -258,4 +270,32 @@ void sm_search(
 #ifdef __SYNTHESIS__
 	land_stop.write(true);
 #endif
+}
+
+// sm_land and search_lanes must run at the same time, so they form a
+// dataflow region of their own. The DATAFLOW pragma has to sit at function
+// scope for that, and the function must not be inlined into its caller.
+void sm_search(
+	bptr_t         root,
+	node_id_t      local_id,
+	Node          *hbm,
+	int            local_qpn,
+	ap_uint<5>     clients,
+	hls::stream<search_tagged_in_t>&  input,
+	hls::stream<search_tagged_out_t>& output,
+	hls::stream<pkt256>&              m_axis_tx_meta,
+	hls::stream<pkt32>&               s_axis_completion,
+	Node                             *resp_in
+) {
+	#pragma HLS inline off
+	#pragma HLS DATAFLOW
+	// landed: forward. land_stop: the one backward stream, search_lanes
+	// telling sm_land to finish.
+	hls::stream<landed_t> landed("landed");
+	hls::stream<bool>     land_stop("land_stop");
+	#pragma HLS stream variable=landed    type=fifo depth=RDMA_LANDING_SLOTS
+	#pragma HLS stream variable=land_stop type=fifo depth=2
+
+	sm_land(s_axis_completion, resp_in, landed, land_stop);
+	search_lanes(root, local_id, hbm, local_qpn, clients, input, output, m_axis_tx_meta, landed, land_stop);
 }
