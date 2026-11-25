@@ -294,7 +294,12 @@ stack_top #(
 // TODO: mem interface
 mem_single_inf #(
     .ENABLE(1),
-    .UNALIGNED(1)
+    // Nodes and landing slots are whole 64-byte beats at beat-aligned
+    // addresses, so the DataMover needs no realignment engine. Every
+    // memory address the RoCE stack is given must be a multiple of 64.
+    .UNALIGNED(0),
+    // log2(NODE_SIZE) of the kernel (krnl/core/node.h): 64-byte nodes.
+    .LANDING_SLOT_SHIFT(6)
 ) mem_inf_inst0 (
 .user_clk(ap_clk),
 .user_aresetn(ap_rst_n),

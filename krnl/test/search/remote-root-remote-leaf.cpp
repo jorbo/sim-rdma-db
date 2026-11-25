@@ -21,7 +21,7 @@ static bool check_meta(pkt256 meta, ap_uint<64> laddr, ap_uint<64> raddr, const 
 		          << ", got 0x" << meta.data.range(122, 75) << std::dec << std::endl; ok = false;
 	}
 	if (meta.data.range(154, 123) != sizeof(Node)) {
-		std::cerr << what << ": expected length 0x28" << std::endl; ok = false;
+		std::cerr << what << ": expected length sizeof(Node)" << std::endl; ok = false;
 	}
 	return ok;
 }

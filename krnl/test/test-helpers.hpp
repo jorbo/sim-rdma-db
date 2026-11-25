@@ -48,8 +48,7 @@ extern "C"
 //! Call BEFORE invoking krnl(...), once per remote fetch the run will make,
 //! in fetch order. Stores `fake_node` in resp_in_slot[slot_] and pushes the
 //! completion token the hardware would return for that slot: the DataMover
-//! tag is address[6:3] of the landing address (mem_single_inf.sv), i.e.
-//! (5 * slot) mod 16 for 40-byte Nodes, which fetch_node inverts with * 13.
+//! tag is the landing slot index (mem_single_inf.sv, LANDING_SLOT_SHIFT).
 //! The kernel rotates slots 0..RDMA_LANDING_SLOTS-1, so stage slot 0 first.
 //!
 //! Requires that `DECLARE_RDMA_ARGS` has already been expanded in scope.
@@ -58,7 +57,7 @@ extern "C"
 	{                                               \
 		resp_in_slot[slot_] = fake_node;             \
 		pkt32 _completion_tok;                      \
-		_completion_tok.data = (5 * (slot_)) & 0xF; \
+		_completion_tok.data = (slot_) & 0xF;       \
 		_completion_tok.keep = 0xF;                 \
 		_completion_tok.last = 1;                   \
 		s_axis_completion.write(_completion_tok);   \

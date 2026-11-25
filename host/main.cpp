@@ -212,7 +212,8 @@ int main(int argc, char** argv) {
 			          << " bytes from table node..." << std::endl;
 			roce_manual_read(dev, /*raddr=*/0, /*laddr=*/0, sizeof(Node));
 			// Landing pad = start of our exposed memory. Expect the table
-			// node's leaf 0: keys 1,2 then INVALID (0xffffffff).
+			// node's leaf 0: the 8-byte lock word (0 0), then keys 1,2 and
+			// INVALID (0xffffffff).
 			cl_int err;
 			OCL_CHECK(err, err = dev.q.enqueueMigrateMemObjects(
 				{dev.buffer_rdma}, CL_MIGRATE_MEM_OBJECT_HOST));
@@ -222,7 +223,7 @@ int main(int argc, char** argv) {
 			for (size_t i = 0; i < sizeof(Node) / sizeof(uint32_t); ++i)
 				std::cout << " " << w[i];
 			std::cout << std::dec << std::endl;
-			std::cout << "  (expect: 1 2 ffffffff ffffffff ... for leaf 0)"
+			std::cout << "  (expect: 0 0 1 2 ffffffff ffffffff ... for leaf 0)"
 			          << std::endl;
 		}
 

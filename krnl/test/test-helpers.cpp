@@ -4,7 +4,8 @@
 
 
 void hbm_dump(uint8_t* hbm, uint_fast64_t offset, size_t size, uint_fast64_t length) {
-	const uint8_t objs_per_line = 80 / (size*2);
+	// At least one object per line: a node is wider than the 80 columns.
+	const uint8_t objs_per_line = size*2 < 80 ? 80 / (size*2) : 1;
 	std::cout << " -  HBM Dump  - " << std::hex;
 	for (uint_fast32_t n = 0; n < length; ++n) {
 		if (n % objs_per_line == 0) {

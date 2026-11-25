@@ -47,8 +47,9 @@ bool remote_root_local_leaf(KERNEL_ARG_DECS) {
 	const ap_uint<64> expected_raddr =
 		(ap_uint<64>)bptr_local_addr(remote_root) * sizeof(Node);
 
-	if (sizeof(Node) != 0x28 || expected_raddr != 0x320) {
-		std::cerr << "Unexpected first-light Node layout/address" << std::endl;
+	if (sizeof(Node) != NODE_SIZE || sizeof(Node) % 64 != 0 ||
+	    expected_raddr != (ap_uint<64>)20 * NODE_SIZE) {
+		std::cerr << "Unexpected Node layout/address" << std::endl;
 		pass = false;
 	}
 	if (meta.data.range(2, 0) != 0) {
@@ -64,11 +65,11 @@ bool remote_root_local_leaf(KERNEL_ARG_DECS) {
 		pass = false;
 	}
 	if (meta.data.range(122, 75) != expected_raddr) {
-		std::cerr << "Expected remote address 0x320" << std::endl;
+		std::cerr << "Expected remote address of node 20" << std::endl;
 		pass = false;
 	}
 	if (meta.data.range(154, 123) != sizeof(Node)) {
-		std::cerr << "Expected length 0x28" << std::endl;
+		std::cerr << "Expected length sizeof(Node)" << std::endl;
 		pass = false;
 	}
 	if (!m_axis_tx_meta.empty()) {

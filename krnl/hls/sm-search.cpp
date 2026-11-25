@@ -105,9 +105,9 @@ static void sm_land(
 		pkt32 tok;
 		if (s_axis_completion.read_nb(tok)) {
 			landed_t l;
-			// DataMover tag = address[6:3] of the landing address
-			// (mem_single_inf.sv) = 5*slot mod 16; 13 is its inverse mod 16.
-			l.slot = (tok.data(3, 0) * 13) & 0xF;
+			// DataMover tag = the landing slot index: the landing address
+			// divided by the node size (mem_single_inf.sv, LANDING_SLOT_SHIFT).
+			l.slot = tok.data(3, 0);
 			l.node = resp_in[l.slot];
 			landed.write(l);
 		}
