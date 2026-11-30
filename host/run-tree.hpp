@@ -13,14 +13,17 @@ struct TreeInput {
 	bptr_t root;
 	std::vector<Request, aligned_allocator<Request> > requests;
 	std::vector<Node, aligned_allocator<Node> > memory;
-	TreeInput();
+	//! @param nodes  size of the local tree memory. A node that holds no
+	//!               part of the tree (a head) passes 1: its memory buffer
+	//!               is still migrated on every kernel launch.
+	explicit TreeInput(size_t nodes = MEM_SIZE);
 };
 
 struct TreeOutput {
 	bptr_t root;
 	std::vector<Response, aligned_allocator<Response> > responses;
 	std::vector<Node, aligned_allocator<Node> > memory;
-	TreeOutput();
+	explicit TreeOutput(size_t nodes = MEM_SIZE);
 };
 
 

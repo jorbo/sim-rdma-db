@@ -30,7 +30,7 @@ bool batch_cache_inner(KERNEL_ARG_DECS) {
 	bool pass = true;
 	const node_id_t local_id  = 1;
 	const node_id_t remote_id = 0;
-	const bptr_t remote_root = bptr_make(remote_id, 0x14);   // level 2
+	const bptr_t remote_root = bptr_make(remote_id, TEST_INNER_ADDR);   // level 2
 	const bptr_t inner       = bptr_make(remote_id, 0x0A);   // level 1 (>= MAX_LEAVES)
 	const bptr_t leaf_a      = bptr_make(remote_id, 0x01);   // keys <= 10
 	const bptr_t leaf_b      = bptr_make(remote_id, 0x02);   // 10 < keys <= 20
@@ -81,7 +81,7 @@ bool batch_cache_inner(KERNEL_ARG_DECS) {
 	}
 
 	const ap_uint<64> N = sizeof(Node);
-	pass &= expect_beat(m_axis_tx_meta, 0,     0x14 * N, "key 5 root fetch");
+	pass &= expect_beat(m_axis_tx_meta, 0,     TEST_INNER_ADDR * N, "key 5 root fetch");
 	pass &= expect_beat(m_axis_tx_meta, 1 * N, 0x0A * N, "key 5 inner fetch");
 	// A root or inner beat from here on means the cache missed.
 	pass &= expect_beat(m_axis_tx_meta, 2 * N, 0x01 * N, "key 5 leaf_a fetch");

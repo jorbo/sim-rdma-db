@@ -297,9 +297,7 @@ mem_single_inf #(
     // Nodes and landing slots are whole 64-byte beats at beat-aligned
     // addresses, so the DataMover needs no realignment engine. Every
     // memory address the RoCE stack is given must be a multiple of 64.
-    .UNALIGNED(0),
-    // log2(NODE_SIZE) of the kernel (krnl/core/node.h): 64-byte nodes.
-    .LANDING_SLOT_SHIFT(6)
+    .UNALIGNED(0)
 ) mem_inf_inst0 (
 .user_clk(ap_clk),
 .user_aresetn(ap_rst_n),
@@ -410,14 +408,20 @@ assign s_axis_role_tx_meta_tready = s_axis_roce_role_tx_meta.ready;
 // m_axis_roce_role_tx_status is the one-shot QP-up signal from stack_top — drop it.
 assign m_axis_roce_role_tx_status.ready = 1'b1;
 
-// Per-op completion: forward the DataMover S2MM status as one completion token.
+// Per-op completion: one token per DataMover S2MM status, carrying the
+// landing address of that write as the RoCE stack issued it (the offset
+// within the landing memory, before mem_single_inf adds the buffer base).
+// The kernel divides it by its node size to get the landing slot.
 roce_completion_adapter #(
-  .STATUS_WIDTH     ( 8                                      ),
-  .COMPLETION_WIDTH ( C_M_AXIS_OP_COMPLETION_TDATA_WIDTH     )
+  .COMPLETION_WIDTH ( C_M_AXIS_OP_COMPLETION_TDATA_WIDTH     ),
+  .LOG2_DEPTH       ( 7                                      )
 ) inst_roce_completion_adapter (
+  .clk              ( ap_clk                                 ),
+  .rst_n            ( ap_rst_n                               ),
+  .cmd_fire         ( axis_roce_write_cmd.valid & axis_roce_write_cmd.ready ),
+  .cmd_addr         ( axis_roce_write_cmd.address[C_M_AXIS_OP_COMPLETION_TDATA_WIDTH-1:0] ),
   .status_valid     ( axis_roce_write_status.valid           ),
   .status_ready     ( axis_roce_write_status.ready           ),
-  .status_data      ( axis_roce_write_status.data            ),
   .completion_valid ( op_completion_valid                    ),
   .completion_ready ( op_completion_ready                    ),
   .completion_data  ( op_completion_data                     ),

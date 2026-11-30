@@ -7,7 +7,7 @@ bool remote_root_local_leaf(KERNEL_ARG_DECS) {
 	bool pass = true;
 	const node_id_t local_id = 1;
 	const node_id_t remote_id = 0;
-	const bptr_t remote_root = bptr_make(remote_id, 0x14);
+	const bptr_t remote_root = bptr_make(remote_id, TEST_INNER_ADDR);
 	const bptr_t local_leaf = bptr_make(local_id, 0);
 	const bkey_t search_key = 42;
 
@@ -48,7 +48,7 @@ bool remote_root_local_leaf(KERNEL_ARG_DECS) {
 		(ap_uint<64>)bptr_local_addr(remote_root) * sizeof(Node);
 
 	if (sizeof(Node) != NODE_SIZE || sizeof(Node) % 64 != 0 ||
-	    expected_raddr != (ap_uint<64>)20 * NODE_SIZE) {
+	    expected_raddr != (ap_uint<64>)TEST_INNER_ADDR * NODE_SIZE) {
 		std::cerr << "Unexpected Node layout/address" << std::endl;
 		pass = false;
 	}
@@ -65,7 +65,7 @@ bool remote_root_local_leaf(KERNEL_ARG_DECS) {
 		pass = false;
 	}
 	if (meta.data.range(122, 75) != expected_raddr) {
-		std::cerr << "Expected remote address of node 20" << std::endl;
+		std::cerr << "Expected remote address of the root node" << std::endl;
 		pass = false;
 	}
 	if (meta.data.range(154, 123) != sizeof(Node)) {

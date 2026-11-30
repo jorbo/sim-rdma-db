@@ -11,7 +11,7 @@ bool batch_mixed_local_remote(KERNEL_ARG_DECS) {
 	bool pass = true;
 	const node_id_t local_id  = 1;
 	const node_id_t remote_id = 0;
-	const bptr_t remote_root = bptr_make(remote_id, 0x14);
+	const bptr_t remote_root = bptr_make(remote_id, TEST_INNER_ADDR);
 	const bptr_t local_leaf  = bptr_make(local_id,  0x00);   // hbm[0]
 	const bptr_t remote_leaf = bptr_make(remote_id, 0x02);
 	const bkey_t key_local = 5, key_remote = 15;

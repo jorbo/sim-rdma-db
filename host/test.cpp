@@ -38,7 +38,9 @@ void setup_search_data(
 	Response tmp_resp = {.opcode = SEARCH};
 	tmp_resp.search.status = SUCCESS;
 
-	for (int i = 1; i <= TEST_N_KEYS; i++) {
+	const long n = TEST_N_KEYS < TEST_MAX_SEARCHES ? TEST_N_KEYS : TEST_MAX_SEARCHES;
+	for (long j = 0; j < n; j++) {
+		const int i = n > 1 ? (int)(1 + j * (long)(TEST_N_KEYS - 1) / (n - 1)) : 1;
 		tmp_req.search = i;
 		tmp_resp.search.value.data = -i;
 		requests.push_back(tmp_req);

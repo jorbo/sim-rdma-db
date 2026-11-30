@@ -30,7 +30,7 @@ bool batch_one_client(KERNEL_ARG_DECS) {
 	bool pass = true;
 	const node_id_t local_id  = 1;
 	const node_id_t remote_id = 0;
-	const bptr_t remote_root = bptr_make(remote_id, 0x14);   // internal (>= MAX_LEAVES)
+	const bptr_t remote_root = bptr_make(remote_id, TEST_INNER_ADDR);   // internal (>= MAX_LEAVES)
 	const bptr_t leaf_a      = bptr_make(remote_id, 0x01);   // keys <= 10
 	const bptr_t leaf_b      = bptr_make(remote_id, 0x02);   // 10 < keys <= 20
 	const bkey_t keys[3]     = {5, 8, 15};                   // 5,8 -> leaf_a ; 15 -> leaf_b
@@ -78,11 +78,11 @@ bool batch_one_client(KERNEL_ARG_DECS) {
 	}
 
 	const ap_uint<64> N = sizeof(Node);
-	pass &= expect_beat(m_axis_tx_meta, 0,     0x14 * N, "key 5 root fetch");
+	pass &= expect_beat(m_axis_tx_meta, 0,     TEST_INNER_ADDR * N, "key 5 root fetch");
 	pass &= expect_beat(m_axis_tx_meta, 1 * N, 0x01 * N, "key 5 leaf_a fetch");
-	pass &= expect_beat(m_axis_tx_meta, 2 * N, 0x14 * N, "key 8 root fetch");
+	pass &= expect_beat(m_axis_tx_meta, 2 * N, TEST_INNER_ADDR * N, "key 8 root fetch");
 	pass &= expect_beat(m_axis_tx_meta, 3 * N, 0x01 * N, "key 8 leaf_a fetch");
-	pass &= expect_beat(m_axis_tx_meta, 4 * N, 0x14 * N, "key 15 root fetch");
+	pass &= expect_beat(m_axis_tx_meta, 4 * N, TEST_INNER_ADDR * N, "key 15 root fetch");
 	pass &= expect_beat(m_axis_tx_meta, 5 * N, 0x02 * N, "key 15 leaf_b fetch");
 	if (!m_axis_tx_meta.empty()) {
 		std::cerr << "extra RDMA metadata: a node was fetched more than expected" << std::endl;

@@ -2,6 +2,7 @@
 #include "bootstrap.hpp"
 #include "roce-setup.hpp"
 #include "test.hpp"
+#include "bulk.hpp"
 #include "run-tree.hpp"
 #include <algorithm>
 #include <iostream>
@@ -128,10 +129,27 @@ int main(int argc, char** argv) {
 	const std::string config_path = argv[3];
 	auto nodes = parse_node_config(config_path);
 
-	TreeInput input;
+	// Only the table node holds tree nodes; a head's local memory is unused.
+	TreeInput input(my_id == TABLE_NODE_ID ? MEM_SIZE : 1);
 	std::vector<Response, aligned_allocator<Response> > responses_expected;
 
 	if (my_id == TABLE_NODE_ID) {
+#ifdef BULK_KEYS
+		// Table node, bulk-loaded tree (make PAPER=1): build the packed tree
+		// on the host, check it, and copy it to the device once. The kernel
+		// is not run here.
+		input.root = bulk_load(input.memory, BULK_KEYS, my_id);
+		if (input.root == INVALID ||
+		    !bulk_check(input.memory, input.root, BULK_KEYS, 100000)) {
+			std::cout << "TEST FAILED" << std::endl;
+			return EXIT_FAILURE;
+		}
+		TreeDevice dev = tree_device_setup(xclbin, input);
+		const bptr_t table_root = input.root;
+		std::cout << "TEST PASSED" << std::endl;
+		if (nodes.size() <= 1)
+			return EXIT_SUCCESS;
+#else
 		// Table node: build the tree with local inserts and verify it.
 		// With peers configured, then advertise the final root and serve
 		// their RDMA reads; single-node configs stop after verification
@@ -148,9 +166,11 @@ int main(int argc, char** argv) {
 		int rc = verify(output.responses, responses_expected, output.memory);
 		if (nodes.size() <= 1 || rc != EXIT_SUCCESS)
 			return rc;
+		const bptr_t table_root = output.root;
+#endif
 
 		RdmaConfig rdma = bootstrap_rdma(my_id, nodes, qpn_for(my_id),
-		                                 dev.memory_vaddr, output.root);
+		                                 dev.memory_vaddr, table_root);
 		print_rdma(rdma, nodes.size());
 		bool roce = configure_roce(dev, rdma, nodes, my_id,
 		                           dev.buffer_memory);
@@ -227,7 +247,7 @@ int main(int argc, char** argv) {
 			          << std::endl;
 		}
 
-		// The 22-key workload always splits the root off leaf 0, so a
+		// Any tree of more than one node has its root off leaf 0, so a
 		// zero root means the table node advertised nothing.
 		input.root = rdma.root_table[TABLE_NODE_ID];
 		if (input.root == 0) {

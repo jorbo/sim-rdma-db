@@ -7,7 +7,9 @@ extern "C" {
 
 int main() {
 	uint passed = 0, failed = 0;
-	Node hbm[MEM_SIZE];
+	// Other geometries only run the tests whose nodes are remote, so the
+	// local memory just has to cover the cosim depth of the hbm port.
+	static Node hbm[TOY_TREE ? MEM_SIZE : 40];
 	Request req_buffer[0x100];
 	Response resp_buffer[0x100];
 	bptr_t root = bptr_make(0, 0);
@@ -16,6 +18,7 @@ int main() {
 	bool reset = true;
 
 	std::cout << "\n\n=== Search Tests ===" << std::endl;
+#if TOY_TREE
 	std::cout << "--- Root is Leaf ---" << std::endl;
 	if (root_is_leaf(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
 		std::cout << "\nPassed!\n" << std::endl;
@@ -24,6 +27,8 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+#endif
+#if TOY_TREE
 	std::cout << "--- One Internal ---" << std::endl;
 	if (one_internal(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
 		std::cout << "\nPassed!\n" << std::endl;
@@ -32,6 +37,7 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+#endif
 	std::cout << "--- Remote Root / Local Leaf ---" << std::endl;
 	if (remote_root_local_leaf(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
 		std::cout << "\nPassed!\n" << std::endl;
@@ -73,6 +79,15 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+	std::cout << "--- Batch Many Clients ---" << std::endl;
+	if (batch_many_clients(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
+		std::cout << "\nPassed!\n" << std::endl;
+		passed++;
+	} else {
+		std::cerr << "\nFailed!\n" << std::endl;
+		failed++;
+	}
+#if TOY_TREE
 	std::cout << "--- Batch Cache Inner ---" << std::endl;
 	if (batch_cache_inner(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
 		std::cout << "\nPassed!\n" << std::endl;
@@ -81,7 +96,9 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+#endif
 
+#if TOY_TREE
 	std::cout << "--- Full Window (NUM_REQUESTS searches) ---" << std::endl;
 	if (full_window(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
 		std::cout << "\nPassed!\n" << std::endl;
@@ -90,7 +107,9 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+#endif
 
+#if TOY_TREE
 	std::cout << "\n\n=== Insert Tests ===" << std::endl;
 	std::cout << "--- Leaf Node ---" << std::endl;
 	if (leaf_node(&root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset)) {
@@ -116,6 +135,7 @@ int main() {
 		std::cerr << "\nFailed!\n" << std::endl;
 		failed++;
 	}
+#endif
 
 	std::cout << "\n" << passed << " tests passed, "
 		<< failed << " tests failed." << std::endl;

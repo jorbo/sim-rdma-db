@@ -57,7 +57,7 @@ void krnl(
 	(void)loop_max; // No longer needed: DATAFLOW self-terminates on `last`.
 	// Concurrent searches (the paper's client count): 0 or out of range
 	// means all SEARCH_WINDOW lanes.
-	ap_uint<5> search_clients = SEARCH_WINDOW;
+	ap_uint<7> search_clients = SEARCH_WINDOW;
 	if (clients >= 1 && clients <= SEARCH_WINDOW) {
 		search_clients = clients;
 	}

@@ -7,6 +7,13 @@ extern "C"
 };
 #include <cstddef>
 
+//! The hand-built trees of most tests assume the default (toy) geometry.
+//! Tests that only need "a remote inner node and a few leaves" also run on
+//! other geometries (make PAPER=1) and place their root here.
+#define TOY_TREE (TREE_ORDER == 4 && MAX_NODES_PER_LEVEL == 10)
+//! Local address of an inner node in any geometry (0x14 in the toy one).
+#define TEST_INNER_ADDR (MAX_LEAVES + 0x0A)
+
 #define VERBOSE
 #define INPUT_SEARCH(x)                          \
 	req_buffer[offset++] = encode_search_req(x); \
@@ -37,7 +44,7 @@ extern "C"
 	int clients = 0;                       \
 	hls::stream<pkt256> m_axis_tx_meta;    \
 	hls::stream<pkt32> s_axis_completion;  \
-	Node resp_in_slot[RDMA_LANDING_SLOTS] = {}; \
+	static Node resp_in_slot[RDMA_LANDING_SLOTS]; \
 	Node *resp_in = resp_in_slot;
 #define KERNEL_ARG_VARS                                          \
 	root, hbm, req_buffer, resp_buffer, loop_max, op_max, reset, \
@@ -47,8 +54,8 @@ extern "C"
 //!
 //! Call BEFORE invoking krnl(...), once per remote fetch the run will make,
 //! in fetch order. Stores `fake_node` in resp_in_slot[slot_] and pushes the
-//! completion token the hardware would return for that slot: the DataMover
-//! tag is the landing slot index (mem_single_inf.sv, LANDING_SLOT_SHIFT).
+//! completion token the hardware would return for that slot: its landing
+//! address (roce_completion_adapter.sv).
 //! The kernel rotates slots 0..RDMA_LANDING_SLOTS-1, so stage slot 0 first.
 //!
 //! Requires that `DECLARE_RDMA_ARGS` has already been expanded in scope.
@@ -57,7 +64,7 @@ extern "C"
 	{                                               \
 		resp_in_slot[slot_] = fake_node;             \
 		pkt32 _completion_tok;                      \
-		_completion_tok.data = (slot_) & 0xF;       \
+		_completion_tok.data = (slot_) * sizeof(Node); \
 		_completion_tok.keep = 0xF;                 \
 		_completion_tok.last = 1;                   \
 		s_axis_completion.write(_completion_tok);   \

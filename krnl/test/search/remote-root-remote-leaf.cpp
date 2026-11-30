@@ -31,7 +31,7 @@ bool remote_root_remote_leaf(KERNEL_ARG_DECS) {
 	const node_id_t local_id  = 1;
 	const node_id_t remote_id = 0;
 	// Root is internal (local addr >= MAX_LEAVES), leaf is a leaf slot.
-	const bptr_t remote_root = bptr_make(remote_id, 0x14);
+	const bptr_t remote_root = bptr_make(remote_id, TEST_INNER_ADDR);
 	const bptr_t remote_leaf = bptr_make(remote_id, 0x03);
 	const bkey_t search_key  = 42;
 
@@ -42,8 +42,13 @@ bool remote_root_remote_leaf(KERNEL_ARG_DECS) {
 
 	Node remote_leaf_node;
 	clear(&remote_leaf_node);
-	remote_leaf_node.keys[0]        = search_key;
-	remote_leaf_node.values[0].data = -search_key;
+	// A full leaf with the key in its last slot: with nodes wider than one
+	// 64-byte beat, that slot is beyond the first beat of the landing read.
+	for (li_t i = 0; i < TREE_ORDER; ++i) {
+		const bkey_t k = search_key - (TREE_ORDER - 1 - i);
+		remote_leaf_node.keys[i]        = k;
+		remote_leaf_node.values[i].data = -k;
+	}
 
 	// Nothing of this search lives in local HBM; make sure the kernel does
 	// not read the right answer from there by accident.

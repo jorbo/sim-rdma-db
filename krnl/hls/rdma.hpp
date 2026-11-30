@@ -3,11 +3,11 @@
 #include <hls_stream.h>
 #include <ap_int.h>
 #include <ap_axi_sdata.h>
+#include "landing.hpp"
 
 //! Maximum number of remote nodes the HLS kernel can address via RDMA
 #define MAX_KRNL_NODES 16u
-#define RDMA_LANDING_SLOTS 16   // 4-bit DataMover tag: 16 is the ceiling
-#define SEARCH_WINDOW      16  // concurrent searches in sm_search: the paper's client count
+#define SEARCH_WINDOW      64  // lanes of sm_search = most concurrent searches (paper clients); a power of two, the lane ring wraps on it
 #ifndef SEARCH_NODE_CACHE
 #define SEARCH_NODE_CACHE  0   // 1: cache remote inner nodes (paper appendix A.4); 0: pure fine-grained
 #endif

@@ -6,6 +6,7 @@
 #include "myopencl.hpp"
 #include "device.hpp"
 #include "../krnl/core/defs.h"
+#include "../krnl/hls/landing.hpp"
 extern "C"
 {
 #include "../krnl/core/node.h"
@@ -248,7 +249,7 @@ static double run_kernel(
 TreeOutput run_fpga_tree(TreeDevice &dev, TreeInput &input,
 						 const RdmaConfig &rdma, bool quiet, double *comp_ms)
 {
-	TreeOutput output;
+	TreeOutput output(input.memory.size());
 	output.responses.resize(input.requests.size(), {.opcode = NOP});
 
 	const double ms = run_kernel(
@@ -256,7 +257,7 @@ TreeOutput run_fpga_tree(TreeDevice &dev, TreeInput &input,
 		dev.buffer_rdma, input.root, input.requests, output.responses, rdma,
 		quiet);
 	if (comp_ms != nullptr) *comp_ms = ms;
-	memcpy(output.memory.data(), input.memory.data(), MEM_SIZE * sizeof(Node));
+	memcpy(output.memory.data(), input.memory.data(), input.memory.size() * sizeof(Node));
 	output.root = input.root; // root may have been updated by splits
 
 	return output;

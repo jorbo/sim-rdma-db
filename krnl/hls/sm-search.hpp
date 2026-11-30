@@ -26,7 +26,7 @@ void sm_search(
 	node_id_t      local_id,
 	Node          *hbm,
 	int            local_qpn,
-	ap_uint<5>     clients,
+	ap_uint<7>     clients,
 	hls::stream<search_tagged_in_t>&  input,
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,

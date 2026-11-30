@@ -96,8 +96,31 @@ CMD_ARGS = $(BUILD_DIR)/krnl.xclbin
 SDCARD := sd_card
 
 include ./opencl.mk
-CFLAGS += $(opencl_CFLAGS) -Wall -O0 -g -DFPGA
-CXXFLAGS += $(opencl_CXXFLAGS) -Wall -O0 -g -std=c++1y -DFPGA
+# Tree geometry, compiled into the host, the HLS kernel and its testbench
+# alike. Default: the toy tree (4 keys per 64-byte node, 22 keys, built by
+# kernel inserts) that the HLS tests are written for.
+#   PAPER=1  index of Ziegler et al. (SIGMOD'19, table 1): 1024-byte nodes
+#            with fanout 42, bulk-loaded on the host (host/bulk.cpp) with
+#            10M keys = 5 node reads per lookup, as for the paper's 100M.
+#            The tree (250000 nodes) fills one 256 MB HBM bank. Search-only
+#            kernel; HLS runs the remote-search tests only.
+# Both servers and both hosts must be built with the same setting.
+PAPER ?= 0
+ifeq ($(PAPER), 1)
+TREE_DEFS := -DTREE_ORDER=42 -DNODE_SIZE=1024 -DMAX_NODES_PER_LEVEL=240000 \
+	-DMEM_SIZE=250000 -DBULK_KEYS=10000000 -DSEARCH_ONLY
+endif
+# Rewritten only when TREE_DEFS changes: host objects and krnl.xo depend on
+# it, so switching PAPER rebuilds them instead of mixing node sizes.
+TREE_STAMP := build/.tree-defs
+.PHONY: FORCE
+$(TREE_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo '$(TREE_DEFS)' | cmp -s - $@ || echo '$(TREE_DEFS)' > $@
+HLS_CMAKE_ARGS = -DIPREPO_DIR=$(IP_REPO) -DDATA_WIDTH=64 -DDEFS="-DHLS $(TREE_DEFS)"
+
+CFLAGS += $(opencl_CFLAGS) -Wall -O0 -g -DFPGA $(TREE_DEFS)
+CXXFLAGS += $(opencl_CXXFLAGS) -Wall -O0 -g -std=c++1y -DFPGA $(TREE_DEFS)
 LDFLAGS += $(opencl_LDFLAGS)
 
 INCLUDES = ./include
@@ -178,7 +201,7 @@ installip: installip-hls installip-rocetest installip-cmac
 # 1) HLS IPs: krnl + fpga-network-stack submodules (arp, toe, udp, rocev2, hash_table, ...)
 installip-hls:
 	mkdir -p build $(IP_REPO)
-	cd build && cmake .. -DIPREPO_DIR=$(IP_REPO) -DDATA_WIDTH=64
+	cd build && cmake .. $(HLS_CMAKE_ARGS)
 	$(MAKE) -C build installip
 
 ############################## HLS cosim — run RTL co-sim against the krnl HLS testbench ##############################
@@ -188,12 +211,12 @@ installip-hls:
 .PHONY: cosim cosim-krnl csim-krnl test-roce-setup test-roce-completion test-roce-hostop test-roce-rdma
 cosim cosim-krnl:
 	mkdir -p build
-	cd build && cmake .. -DIPREPO_DIR=$(IP_REPO) -DDATA_WIDTH=64
+	cd build && cmake .. $(HLS_CMAKE_ARGS)
 	$(MAKE) -C build cosim.krnl
 
 csim-krnl:
 	mkdir -p build
-	cd build && cmake .. -DIPREPO_DIR=$(IP_REPO) -DDATA_WIDTH=64
+	cd build && cmake .. $(HLS_CMAKE_ARGS)
 	$(MAKE) -C build csim.krnl
 
 test-roce-setup:
@@ -226,7 +249,7 @@ test-roce-completion:
 # Requires Vitis/Vivado HLS and therefore runs on Wolverine, not this dev shell.
 test-roce-rdma:
 	mkdir -p build
-	cd build && cmake .. -DIPREPO_DIR=$(IP_REPO) -DDATA_WIDTH=64
+	cd build && cmake .. $(HLS_CMAKE_ARGS)
 	$(MAKE) -C build csim.rocev2
 
 # 2) rocetest_krnl RTL kernel — packaged via Vivado Tcl
@@ -253,7 +276,8 @@ NETWORK_HLS_SRCS := $(shell find fpga-network-stack/hls -type f \
 
 $(IP_REPO)/krnl.xo: $(wildcard krnl/hls/*.cpp) $(wildcard krnl/hls/*.hpp) \
 		$(wildcard krnl/core/*.c) $(wildcard krnl/core/*.h) \
-		$(NETWORK_HLS_SRCS) CMakeLists.txt fpga-network-stack/CMakeLists.txt
+		$(NETWORK_HLS_SRCS) CMakeLists.txt fpga-network-stack/CMakeLists.txt \
+		$(TREE_STAMP)
 	$(MAKE) installip-hls
 
 $(IP_REPO)/rocetest_krnl.xo: $(IP_REPO)/krnl.xo \
@@ -300,6 +324,7 @@ endif
 	$(CXX) -c $(CXXFLAGS) -MMD -MP -o $@ $<
 # Header deps: a stale object with the old sizeof(Node) corrupts the heap.
 -include $(HOST_OBJS:.o=.d)
+$(HOST_OBJS): $(TREE_STAMP)
 $(EXECUTABLE): $(HOST_OBJS) | check-xrt
 	$(CXX) -o $@ $^ $(CXXFLAGS) $(LDFLAGS)
 

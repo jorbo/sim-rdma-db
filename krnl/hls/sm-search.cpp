@@ -1,6 +1,12 @@
 #include "sm-search.hpp"
 #include "../core/node.h"
 
+// Lane and landing-slot indices, and a count of lanes (0..SEARCH_WINDOW).
+typedef ap_uint<6> lane_t;
+typedef ap_uint<6> slot_t;
+typedef ap_uint<7> lane_count_t;
+static_assert(SEARCH_WINDOW == 64 && RDMA_LANDING_SLOTS == 64,
+              "lane_t, slot_t and lane_count_t are sized for 64 lanes and slots");
 
 // Independent per-request traversal.
 //
@@ -23,8 +29,8 @@
 
 // One RDMA read in flight: which lane, which landing slot.
 struct pending_t {
-	ap_uint<4> lane;
-	ap_uint<4> slot;
+	lane_t lane;
+	slot_t slot;
 };
 
 // Remote inner-node cache (SEARCH_NODE_CACHE, off by default).
@@ -79,11 +85,42 @@ static bool descend(
 	return false;
 }
 
-// One landed remote node: the landing slot it was read from and its content.
+// One landed remote node: the landing slot it was read from and the part
+// of its content a search uses. The lock word and the padding stay behind:
+// with 1024-byte nodes they are most of the node, and a whole node would
+// not fit the 8192 bits Vitis HLS can aggregate into one stream element.
 struct landed_t {
-	ap_uint<4> slot;
-	Node       node;
+	slot_t     slot;
+	bkey_t     keys[TREE_ORDER];
+	bval_t     values[TREE_ORDER];
+	bptr_t     next;
 };
+
+static landed_t to_landed(slot_t slot, const Node &n) {
+	#pragma HLS inline
+	landed_t l;
+	l.slot = slot;
+	for (int i = 0; i < TREE_ORDER; i++) {
+		#pragma HLS unroll
+		l.keys[i]   = n.keys[i];
+		l.values[i] = n.values[i];
+	}
+	l.next = n.next;
+	return l;
+}
+
+static Node from_landed(const landed_t &l) {
+	#pragma HLS inline
+	Node n;
+	n.lock = LOCK_INIT;
+	for (int i = 0; i < TREE_ORDER; i++) {
+		#pragma HLS unroll
+		n.keys[i]   = l.keys[i];
+		n.values[i] = l.values[i];
+	}
+	n.next = l.next;
+	return n;
+}
 
 // Read landed remote nodes out of the landing memory: for every completion
 // token, read the node from the token's landing slot and queue it on
@@ -104,12 +141,10 @@ static void sm_land(
 		}
 		pkt32 tok;
 		if (s_axis_completion.read_nb(tok)) {
-			landed_t l;
-			// DataMover tag = the landing slot index: the landing address
-			// divided by the node size (mem_single_inf.sv, LANDING_SLOT_SHIFT).
-			l.slot = tok.data(3, 0);
-			l.node = resp_in[l.slot];
-			landed.write(l);
+			// The token is the landing address of the read that finished
+			// (roce_completion_adapter.sv): slot * sizeof(Node).
+			const slot_t slot = (ap_uint<32>)tok.data / sizeof(Node);
+			landed.write(to_landed(slot, resp_in[slot]));
 		}
 #ifndef __SYNTHESIS__
 		// C simulation runs the dataflow processes one after another, so
@@ -127,7 +162,7 @@ static void search_lanes(
 	node_id_t      local_id,
 	Node          *hbm,
 	int            local_qpn,
-	ap_uint<5>     clients,
+	lane_count_t   clients,
 	hls::stream<search_tagged_in_t>&  input,
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,
@@ -135,9 +170,9 @@ static void search_lanes(
 	hls::stream<bool>&                land_stop
 ) {
 	#pragma HLS inline off
-	hls::stream<ap_uint<4> > work("work");          // lanes waiting to fetch lane_ptr
+	hls::stream<lane_t>     work("work");           // lanes waiting to fetch lane_ptr
 	hls::stream<pending_t>   pending("pending");
-	hls::stream<ap_uint<4> > free_slots("free_slots");
+	hls::stream<slot_t>      free_slots("free_slots");
 	#pragma HLS stream variable=work       type=fifo depth=SEARCH_WINDOW
 	#pragma HLS stream variable=pending    type=fifo depth=RDMA_LANDING_SLOTS
 	#pragma HLS stream variable=free_slots type=fifo depth=RDMA_LANDING_SLOTS
@@ -151,11 +186,11 @@ static void search_lanes(
 	#pragma HLS array_partition variable=lane_ptr  complete
 	#pragma HLS array_partition variable=lane_done complete
 
-	// Lane indices are 4 bits and wrap with the ring; `busy` runs 0..16
-	// and must be 5 bits or `busy < clients` can never be false.
-	ap_uint<4> head = 0;             // oldest lane, next to emit
-	ap_uint<4> tail = 0;             // next lane to fill
-	ap_uint<5> busy = 0;             // lanes in [head, tail)
+	// Lane indices wrap with the ring; `busy` runs 0..SEARCH_WINDOW and
+	// needs the extra bit or `busy < clients` can never be false.
+	lane_t       head = 0;           // oldest lane, next to emit
+	lane_t       tail = 0;           // next lane to fill
+	lane_count_t busy = 0;           // lanes in [head, tail)
 	bool saw_last     = false;
 	bool tag_mismatch = false;       // sticky: a landed slot disagreed with its pending slot
 
@@ -171,7 +206,7 @@ static void search_lanes(
 	}
 #endif
 
-	prefill_slots: for (ap_uint<5> s = 0; s < RDMA_LANDING_SLOTS; s++) {
+	prefill_slots: for (lane_count_t s = 0; s < RDMA_LANDING_SLOTS; s++) {
 		free_slots.write(s);
 	}
 
@@ -211,9 +246,9 @@ static void search_lanes(
 		else if (can_retire) {
 			landed_t  l = landed.read();
 			pending_t p = pending.read();
-			const ap_uint<4> slot = l.slot;
+			const slot_t slot = l.slot;
 			if (slot != p.slot) tag_mismatch = true;
-			const Node n = l.node;
+			const Node n = from_landed(l);
 			free_slots.write(slot);                      // sm_land has read it: reusable
 			const bptr_t fetched = lane_ptr[p.lane];
 #if SEARCH_NODE_CACHE
@@ -228,7 +263,7 @@ static void search_lanes(
 				work.write(p.lane);
 		}
 		else if (can_issue) {
-			const ap_uint<4> lane = work.read();
+			const lane_t     lane = work.read();
 			const bptr_t     ptr  = lane_ptr[lane];
 #if SEARCH_NODE_CACHE
 			const cache_idx_t c   = cache_index(ptr);
@@ -247,21 +282,21 @@ static void search_lanes(
 			}
 #endif
 			else {
-				ap_uint<4>  slot  = free_slots.read();
+				slot_t      slot  = free_slots.read();
 				ap_uint<64> raddr = (ap_uint<64>)bptr_local_addr(ptr) * sizeof(Node);
 				// Non-blocking issue; the completion is consumed by sm_land and
 				// the node by the retire branch above, never waited for here
 				// (see the PROTOCOL-region history in git for why that order
 				// was once a hang).
 				m_axis_tx_meta.write(rdma_bram_read_meta(
-					(ap_uint<24>)local_qpn, slot * sizeof(Node), raddr, sizeof(Node)));
+					(ap_uint<24>)local_qpn, (ap_uint<64>)slot * sizeof(Node), raddr, sizeof(Node)));
 				pending_t p; p.lane = lane; p.slot = slot;
 				pending.write(p);
 			}
 		}
 	}
 
-	drain_slots: for (ap_uint<5> s = 0; s < RDMA_LANDING_SLOTS; s++) {
+	drain_slots: for (lane_count_t s = 0; s < RDMA_LANDING_SLOTS; s++) {
 		free_slots.read();
 	}
 
@@ -280,7 +315,7 @@ void sm_search(
 	node_id_t      local_id,
 	Node          *hbm,
 	int            local_qpn,
-	ap_uint<5>     clients,
+	lane_count_t   clients,
 	hls::stream<search_tagged_in_t>&  input,
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,

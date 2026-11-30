@@ -11,8 +11,16 @@ extern "C" {
 #include <vector>
 
 
-//! Number of key/value pairs in the test workload
+//! Number of key/value pairs in the tree: keys 1..TEST_N_KEYS, value -key.
+//! BULK_KEYS (make PAPER=1) is the size of the bulk-loaded tree.
+#ifdef BULK_KEYS
+#define TEST_N_KEYS BULK_KEYS
+#else
 #define TEST_N_KEYS 22
+#endif
+//! Most lookups the plain (non-benchmark) search test issues: it runs as
+//! one kernel launch (KRNL_MAX_REQUESTS in host.hpp).
+#define TEST_MAX_SEARCHES 256
 
 //! Insert workload: keys 1..TEST_N_KEYS with value -key (table nodes)
 void setup_data(
@@ -21,8 +29,10 @@ void setup_data(
 	std::vector<Node, aligned_allocator<Node> >& memory
 );
 
-//! Search workload: looks up keys 1..TEST_N_KEYS expecting value -key
-//! (head nodes searching a table node's tree)
+//! Search workload: looks up keys from 1..TEST_N_KEYS expecting value -key
+//! (head nodes searching a table node's tree). Every key if they fit one
+//! kernel launch, otherwise TEST_MAX_SEARCHES keys spread evenly from the
+//! first to the last.
 void setup_search_data(
 	std::vector<Request, aligned_allocator<Request> >& requests,
 	std::vector<Response, aligned_allocator<Response> >& responses_expected

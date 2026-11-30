@@ -15,7 +15,8 @@
 #   scripts/sweep.sh <table-user@host> <head-user@host> [nodes.cfg]
 #
 # Environment:
-#   CLIENTS         client counts to sweep (default: "1 2 4 8 12 16")
+#   CLIENTS         client counts to sweep (default: "1 2 4 8 16 20 32 40 64";
+#                   20 and 40 are the paper's first two points)
 #   BENCH_SEARCHES  lookups per run (default: 25600 = 100 kernel launches)
 #   BENCH_SEED      key seed (default: 1)
 #   REMOTE_DIR      remote working directory (default: btree-run)
@@ -25,7 +26,7 @@ set -uo pipefail
 TABLE=${1:?usage: sweep.sh <table-user@host> <head-user@host> [nodes.cfg]}
 HEAD=${2:?usage: sweep.sh <table-user@host> <head-user@host> [nodes.cfg]}
 CFG=${3:-nodes.cfg}
-CLIENTS=${CLIENTS:-"1 2 4 8 12 16"}
+CLIENTS=${CLIENTS:-"1 2 4 8 16 20 32 40 64"}
 BENCH_SEARCHES=${BENCH_SEARCHES:-25600}
 BENCH_SEED=${BENCH_SEED:-1}
 REMOTE_DIR=${REMOTE_DIR:-btree-run}

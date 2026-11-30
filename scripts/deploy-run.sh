@@ -24,7 +24,7 @@
 #   LAUNCH_PROBE   0 (default). Set to 1 to time an empty kernel launch on
 #                  the head before the real run ("Launch probe" line in
 #                  head.log); subtract it from "Computation" for kernel time.
-#   SEARCH_CLIENTS concurrent searches on the head, 1..16 (default: unset =
+#   SEARCH_CLIENTS concurrent searches on the head, 1..64 (default: unset =
 #                  all lanes). The paper's client count; sweep it to plot
 #                  throughput against clients without rebuilding.
 #   BENCH_SEARCHES 0 (default: the 22-key test). Set to N for N uniform-random
