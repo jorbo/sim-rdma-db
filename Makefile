@@ -295,9 +295,11 @@ endif
 
 ############################## Setting Rules for Host (Building Host Executable) ##############################
 %.o: %.c
-	$(CC) -c $(CFLAGS) -o $@ $<
+	$(CC) -c $(CFLAGS) -MMD -MP -o $@ $<
 %.o: %.cpp
-	$(CXX) -c $(CXXFLAGS) -o $@ $<
+	$(CXX) -c $(CXXFLAGS) -MMD -MP -o $@ $<
+# Header deps: a stale object with the old sizeof(Node) corrupts the heap.
+-include $(HOST_OBJS:.o=.d)
 $(EXECUTABLE): $(HOST_OBJS) | check-xrt
 	$(CXX) -o $@ $^ $(CXXFLAGS) $(LDFLAGS)
 
@@ -350,7 +352,7 @@ clean:
 	-$(RMDIR) $(EXECUTABLE) $(XCLBIN)/{*sw_emu*,*hw_emu*}
 	-$(RMDIR) profile_* TempConfig system_estimate.xtxt *.rpt *.csv
 	-$(RMDIR) krnl/*.ll *v++* .Xil emconfig.json dltmp* xmltmp* *.log *.jou *.wcfg *.wdb
-	-$(RMDIR) $(HOST_OBJS)
+	-$(RMDIR) $(HOST_OBJS) $(HOST_OBJS:.o=.d)
 
 cleanall: clean
 	-$(RMDIR) build_dir* sd_card*

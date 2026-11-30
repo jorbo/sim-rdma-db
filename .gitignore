@@ -34,3 +34,4 @@ tmp_kernel**
 *.link_summary
 .claudeignore
 server1_stack_top.vcd
+*.d
