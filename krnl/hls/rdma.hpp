@@ -7,6 +7,8 @@
 
 //! Maximum number of remote nodes the HLS kernel can address via RDMA
 #define MAX_KRNL_NODES 16u
+//! One beat of the landing memory port: nodes are read from it by the word.
+typedef ap_uint<512> landing_word_t;
 #define SEARCH_WINDOW      64  // lanes of sm_search = most concurrent searches (paper clients); a power of two, the lane ring wraps on it
 #ifndef SEARCH_NODE_CACHE
 #define SEARCH_NODE_CACHE  0   // 1: cache remote inner nodes (paper appendix A.4); 0: pure fine-grained

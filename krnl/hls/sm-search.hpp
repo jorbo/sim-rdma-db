@@ -31,7 +31,7 @@ void sm_search(
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,
 	hls::stream<pkt32>&               s_axis_completion,
-	Node                             *resp_in
+	landing_word_t                   *resp_in
 );
 #endif
 

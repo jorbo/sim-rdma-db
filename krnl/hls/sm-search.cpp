@@ -96,16 +96,39 @@ struct landed_t {
 	bptr_t     next;
 };
 
-static landed_t to_landed(slot_t slot, const Node &n) {
+// 512-bit words of the landing memory per node, and how many of them hold
+// the content a search uses (the rest of a 1024-byte node is padding).
+#define NODE_WORDS         (sizeof(Node) / sizeof(landing_word_t))
+#define NODE_CONTENT_WORDS ((offsetof(Node, next) + sizeof(bptr_t) + sizeof(landing_word_t) - 1) / sizeof(landing_word_t))
+static_assert(sizeof(landing_word_t) == 64 && sizeof(Node) % 64 == 0
+              && sizeof(bkey_t) == 4 && sizeof(bval_t) == 4 && sizeof(bptr_t) == 4
+              && offsetof(Node, keys) % 4 == 0 && offsetof(Node, values) % 4 == 0
+              && offsetof(Node, next) % 4 == 0,
+              "field32 needs 4-byte fields that never straddle a 64-byte word");
+
+// The 4-byte field at byte `off` of a node read as words `w`.
+static ap_uint<32> field32(landing_word_t w[NODE_CONTENT_WORDS], unsigned off) {
 	#pragma HLS inline
+	return w[off / 64].range((off % 64) * 8 + 31, (off % 64) * 8);
+}
+
+// Read a node's content from landing slot `slot`, a word at a time. Read as
+// a Node, HLS fetches each of its fields with a bus request of its own.
+static landed_t read_landed(slot_t slot, landing_word_t *resp_in) {
+	#pragma HLS inline
+	landing_word_t w[NODE_CONTENT_WORDS];
+	for (unsigned b = 0; b < NODE_CONTENT_WORDS; b++) {
+		#pragma HLS unroll
+		w[b] = resp_in[slot * NODE_WORDS + b];
+	}
 	landed_t l;
 	l.slot = slot;
-	for (int i = 0; i < TREE_ORDER; i++) {
+	for (unsigned i = 0; i < TREE_ORDER; i++) {
 		#pragma HLS unroll
-		l.keys[i]   = n.keys[i];
-		l.values[i] = n.values[i];
+		l.keys[i]       = (bkey_t)field32(w, offsetof(Node, keys)   + 4 * i);
+		l.values[i].ptr = (bptr_t)field32(w, offsetof(Node, values) + 4 * i);
 	}
-	l.next = n.next;
+	l.next = (bptr_t)field32(w, offsetof(Node, next));
 	return l;
 }
 
@@ -127,7 +150,7 @@ static Node from_landed(const landed_t &l) {
 // `landed`, in completion order. Reads overlap. Runs until `stop` arrives.
 static void sm_land(
 	hls::stream<pkt32>&    s_axis_completion,
-	Node                  *resp_in,
+	landing_word_t        *resp_in,
 	hls::stream<landed_t>& landed,
 	hls::stream<bool>&     stop
 ) {
@@ -144,7 +167,7 @@ static void sm_land(
 			// The token is the landing address of the read that finished
 			// (roce_completion_adapter.sv): slot * sizeof(Node).
 			const slot_t slot = (ap_uint<32>)tok.data / sizeof(Node);
-			landed.write(to_landed(slot, resp_in[slot]));
+			landed.write(read_landed(slot, resp_in));
 		}
 #ifndef __SYNTHESIS__
 		// C simulation runs the dataflow processes one after another, so
@@ -320,7 +343,7 @@ void sm_search(
 	hls::stream<search_tagged_out_t>& output,
 	hls::stream<pkt256>&              m_axis_tx_meta,
 	hls::stream<pkt32>&               s_axis_completion,
-	Node                             *resp_in
+	landing_word_t                   *resp_in
 ) {
 	#pragma HLS inline off
 	#pragma HLS DATAFLOW
