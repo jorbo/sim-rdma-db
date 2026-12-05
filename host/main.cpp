@@ -73,10 +73,16 @@ static int run_bench(
 	const char* clients_env = getenv("SEARCH_CLIENTS");
 	const int clients = clients_env != nullptr ? std::atoi(clients_env) : 0;
 
+	// A batch is a whole number of rounds of `clients` searches: lookups
+	// are all the same depth, so the lanes move together and a partly
+	// filled last round would run below the client count being measured.
+	size_t batch = KRNL_MAX_REQUESTS;
+	if (clients > 0 && (size_t)clients <= batch) batch -= batch % clients;
+
 	std::vector<double> batch_ms;
 	size_t passed = 0;
-	for (size_t off = 0; off < n; off += KRNL_MAX_REQUESTS) {
-		const size_t len = std::min<size_t>(KRNL_MAX_REQUESTS, n - off);
+	for (size_t off = 0; off < n; off += batch) {
+		const size_t len = std::min<size_t>(batch, n - off);
 		input.requests.assign(all.begin() + off, all.begin() + off + len);
 		std::vector<Response, aligned_allocator<Response> > exp(
 			expected.begin() + off, expected.begin() + off + len);
@@ -88,7 +94,7 @@ static int run_bench(
 		           /*check_memory=*/false, /*quiet=*/true) == EXIT_SUCCESS)
 			passed++;
 		else
-			std::cerr << "BENCH batch " << off / KRNL_MAX_REQUESTS
+			std::cerr << "BENCH batch " << off / batch
 			          << " FAILED" << std::endl;
 	}
 	// assign(), not operator=: copy assignment compares allocators and
